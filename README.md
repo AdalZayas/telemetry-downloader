@@ -1,0 +1,32 @@
+# Telemetry Downloader
+
+Cliente Tauri para consultar vueltas propias y de equipo en Garage61, revisar inputs de iRacing y guardar un Excel listo para analizar.
+
+## Desarrollo
+
+Requiere Node.js 24, Rust y las [dependencias de Tauri del sistema](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+Genera un instalador para el sistema en el que compilas con `npm run tauri build`. Las pruebas de frontend y Excel se ejecutan con `npm test`, y la prueba del callback con `cargo test --manifest-path src-tauri/Cargo.toml --lib`.
+
+## Iniciar sesión y buscar
+
+Conecta Garage61 en el navegador del sistema. La app usa el cliente OAuth de MTM-endurance-planner, con PKCE y el callback registrado `http://localhost:3000/auth/garage61/callback`. El puerto 3000 debe estar libre al iniciar sesión. Cada persona usa su cuenta. Los tokens se mantienen en la memoria del proceso de escritorio durante esa ejecución.
+
+Filtra por circuito, coche y equipo, o pega uno o varios IDs separados por comas para buscarlos directamente. Usa **Hoy** para buscar desde la medianoche local o **Últimos 30 días** para buscar desde 30 días atrás. Selecciona un piloto y abre un evento para ver sus sesiones con el detalle de vueltas de Garage61. Las vueltas marcadas aparecen encima de las sesiones y se conservan al cambiar de piloto. Marca una vuelta con **Usar como referencia** y abre otra del mismo trazado para comparar el delta. Garage61 puede listar vueltas cuyo detalle o CSV está restringido.
+
+## Excel
+
+Puedes exportar la vuelta que estás viendo o marcar varias en la lista. **Resumen** contiene una fila por vuelta con IDs, piloto, sesión, tiempos, combustible, compuesto, incidencias y lecturas de llantas disponibles. **Telemetría** contiene una fila por muestra, con las columnas `Grafica_*` que reproducen las gráficas y los canales `CSV.*` en sus unidades de origen. **Diccionario** documenta las unidades, conversiones, valores vacíos y reglas del delta. Las hojas tienen filtros y encabezados fijos.
+
+Si Garage61 no incluye un canal de tiempo, la app etiqueta la estimación de tiempo de los CSV de iRacing que son compatibles con aproximadamente 60 Hz y cubren la vuelta completa. El delta se calcula a igual progreso. Si se usa una referencia compatible, el Excel incluye también sus muestras, aunque no se haya seleccionado para exportar. El Excel incluye el motivo cuando Garage61 restringe la telemetría. Los campos de desgaste se incluyen si el CSV los trae.
+
+## Releases en GitHub
+
+En **Actions → Release → Run workflow**, elige `main`. El flujo genera un instalador `.deb` para Linux x64 y un `.exe` NSIS para Windows x64. Publica ambos en una sola release cuando terminan las dos compilaciones. La etiqueta sale de `version` en `src-tauri/tauri.conf.json`. Incrementa esa versión antes de publicar otra release.
+
+Los builds actuales no requieren agregar secretos al repositorio. GitHub proporciona `GITHUB_TOKEN` al trabajo que publica la release. Los instaladores se compilan sin firma de código. El acceso a las releases del repositorio privado requiere permiso en GitHub.
