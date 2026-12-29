@@ -25,8 +25,20 @@ Puedes exportar la vuelta que estás viendo o marcar varias en la lista. **Resum
 
 Si Garage61 no incluye un canal de tiempo, la app etiqueta la estimación de tiempo de los CSV de iRacing que son compatibles con aproximadamente 60 Hz y cubren la vuelta completa. El delta se calcula a igual progreso. Si se usa una referencia compatible, el Excel incluye también sus muestras, aunque no se haya seleccionado para exportar. El Excel incluye el motivo cuando Garage61 restringe la telemetría. Los campos de desgaste se incluyen si el CSV los trae.
 
+## Telemetry Coach
+
+La skill analiza los Excel exportados por la app, compara pilotos con gráficas y propone ajustes de ritmo y consumo. Desde la raíz del repositorio clonado, elige tu agente en el instalador.
+
+```sh
+npx skills add ./skills --skill telemetry-coach
+```
+
+La CLI admite Codex, Claude Code, Cursor y [otros agentes](https://github.com/vercel-labs/skills/blob/main/docs/agents.md). Pasa `-g` para instalarla a nivel de usuario. Luego adjunta un Excel y pide «Usa Telemetry Coach para comparar mis vueltas y mostrar dónde pierdo tiempo».
+
+También puedes instalarla directamente desde GitHub con `npx skills add AdalZayas/telemetry-downloader --skill telemetry-coach`.
+
 ## Releases en GitHub
 
 En **Actions → Release → Run workflow**, elige `main`. El flujo genera un instalador `.deb` para Linux x64 y un `.exe` NSIS para Windows x64. Publica ambos en una sola release cuando terminan las dos compilaciones. La etiqueta sale de `version` en `src-tauri/tauri.conf.json`. Incrementa esa versión antes de publicar otra release.
 
-Los builds actuales no requieren agregar secretos al repositorio. GitHub proporciona `GITHUB_TOKEN` al trabajo que publica la release. Los instaladores se compilan sin firma de código. El acceso a las releases del repositorio privado requiere permiso en GitHub.
+Los builds actuales no requieren agregar secretos al repositorio. GitHub proporciona `GITHUB_TOKEN` al trabajo que publica la release. Los instaladores se compilan sin firma de código.

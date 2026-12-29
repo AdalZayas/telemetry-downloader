@@ -1,0 +1,4 @@
+interface:
+  display_name: "Telemetry Coach"
+  short_description: "Compara vueltas, ritmo y consumo por piloto"
+  default_prompt: "Usa $telemetry-coach para analizar mi Excel, mostrar gráficas y recomendar cambios por curva y por piloto."
