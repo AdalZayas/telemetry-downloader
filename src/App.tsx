@@ -13,7 +13,7 @@ import { LoadingIcon } from "@/components/loading-icon"
 import { Preview } from "@/components/preview"
 import { catalogs, findLap, findLaps, lapDateAfter, loadLap, message, type Filter } from "@/lib/garage"
 import { recordInteraction } from "@/lib/diagnostics"
-import { exportLaps } from "@/lib/export"
+import { exportLaps, type ExportProgress } from "@/lib/export"
 import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapData } from "@/lib/telemetry"
 
 type Option = { value: string; label: string }
@@ -56,6 +56,33 @@ function Picker({ label, value, empty, options, disabled, onChange }: {
   )
 }
 
+function ExcelProgress({ progress }: { progress: ExportProgress }) {
+  const count = "completed" in progress ? progress : undefined
+  const labels = {
+    download: "Descargando vueltas de Garage61",
+    dialog: "Elige dónde guardar el Excel",
+    prepare: "Preparando los datos del Excel",
+    rows: "Escribiendo filas del Excel",
+    pack: "Comprimiendo el Excel",
+    save: "Guardando el archivo",
+  }
+  const stage = progress.phase === "download" ? 1 : progress.phase === "save" ? 3 : 2
+  return (
+    <div className="mb-4 grid gap-2 rounded-lg border bg-card p-3 text-sm">
+      <div className="flex flex-wrap justify-between gap-2">
+        <span id="excel-progress" role="status">{stage}/3 · {labels[progress.phase]}</span>
+        {count && (
+          <span className="font-mono text-muted-foreground tabular-nums">
+            {count.completed.toLocaleString()} / {count.total.toLocaleString()}
+          </span>
+        )}
+      </div>
+      <progress aria-labelledby="excel-progress" value={count?.completed} max={count?.total}
+        className="h-2 w-full overflow-hidden rounded-full accent-primary" />
+    </div>
+  )
+}
+
 function App() {
   const [account, setAccount] = useState<Awaited<ReturnType<typeof catalogs>>>()
   const [connecting, setConnecting] = useState(false)
@@ -77,7 +104,8 @@ function App() {
   const [sessionFilter, setSessionFilter] = useState<Filter>()
   const [searchVersion, setSearchVersion] = useState(0)
   const [activeFastest, setActiveFastest] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  const [exportProgress, setExportProgress] = useState<ExportProgress>()
+  const exporting = exportProgress !== undefined
   const [updating, setUpdating] = useState(false)
   const [updateVersion, setUpdateVersion] = useState<string>()
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
@@ -256,13 +284,17 @@ function App() {
 
   async function download() {
     if (!exportSelection.length || exporting || updating) return
-    setExporting(true)
+    const total = exportSelection.length
+    setExportProgress({ phase: "download", completed: 0, total })
     setNotice(undefined)
     try {
       await recordInteraction("export_started", exportSelection.length)
       const laps: LapData[] = []
-      for (const lap of exportSelection) laps.push(await readLap(lap))
-      if (await exportLaps(laps, reference)) {
+      for (const lap of exportSelection) {
+        laps.push(await readLap(lap))
+        setExportProgress({ phase: "download", completed: laps.length, total })
+      }
+      if (await exportLaps(laps, reference, setExportProgress)) {
         void recordInteraction("export_finished", laps.length)
         const withoutData = laps.filter((item) => !item.telemetry).length
         setNotice({
@@ -274,7 +306,7 @@ function App() {
       void recordInteraction("export_failed", exportSelection.length)
       setNotice({ text: message(error), error: true })
     } finally {
-      setExporting(false)
+      setExportProgress(undefined)
     }
   }
 
@@ -315,10 +347,11 @@ function App() {
               </Button>
             )}
             <Button onClick={() => void download()} disabled={!exportSelection.length || exporting || searching || updating} className="min-w-36">
-            {exporting ? <><LoadingIcon /><span role="status">Preparando Excel…</span></> : <><Download />{selected.size ? `Exportar Excel (${selected.size})` : "Exportar Excel"}</>}
+            {exporting ? <><LoadingIcon />Exportando Excel…</> : <><Download />{selected.size ? `Exportar Excel (${selected.size})` : "Exportar Excel"}</>}
             </Button>
           </div>
         </div>
+        {exportProgress && <ExcelProgress progress={exportProgress} />}
         {notice && (
           <div role={notice.error ? "alert" : "status"} className={`mb-4 flex max-h-36 items-start gap-2 overflow-auto break-all rounded-lg border p-3 text-sm whitespace-pre-line ${notice.error ? "border-gold/35 bg-gold/5 text-gold" : "border-primary/35 bg-primary/5 text-primary"}`}>
             {notice.error ? <TriangleAlert size={17} className="shrink-0" /> : <Check size={17} className="shrink-0" />}{notice.text}

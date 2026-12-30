@@ -37,7 +37,13 @@ const chartColumns = [
   ["rpm", "Grafica_RPM", "rev/min", "Valor directo del canal RPM."],
 ] as const
 
-export async function createWorkbook(laps: LapData[], reference?: LapData) {
+export type WorkbookProgress = { phase: "rows"; completed: number; total: number } | { phase: "pack" }
+
+export async function createWorkbook(
+  laps: LapData[],
+  reference?: LapData,
+  onProgress?: (progress: WorkbookProgress) => void,
+) {
   if (!laps.length) throw new Error("Selecciona al menos una vuelta para exportar.")
   const entries = laps.map((item) => ({ item, series: lapChartSeries(item, reference) }))
   const usedReference = reference && entries.some(({ series }) => series?.delta) ? reference : undefined
@@ -49,6 +55,16 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
   const sampleCount = entries.reduce((total, { item }) => total + (item.telemetry?.rows.length ?? 0), 0)
   if (sampleCount > 1_048_575 || entries.length > 1_048_575) {
     throw new Error("Excel admite 1 048 575 filas de datos por hoja. Exporta un grupo más pequeño de vueltas.")
+  }
+  const total = sampleCount + entries.length
+  const interval = Math.max(1, Math.ceil(total / 100))
+  let completed = 0
+  onProgress?.({ phase: "rows", completed, total })
+  const rowWritten = () => {
+    completed++
+    if (completed % interval === 0 || completed === total) {
+      onProgress?.({ phase: "rows", completed, total })
+    }
   }
   const workbook = new ExcelJS.Workbook()
   workbook.creator = "Telemetry Downloader"
@@ -129,6 +145,7 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
       role, lap.car?.platform, lap.track?.id, iracing ? "km/h" : "Origen CSV", iracing ? "°" : "Origen CSV",
     ])
     if (row.number % 2 === 0) row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF0F7F1" } }
+    rowWritten()
     if (!telemetry) continue
     const indices = [...names.keys()].map((key) => telemetry.columns.get(key))
     telemetry.rows.forEach((sample, index) => {
@@ -138,6 +155,7 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
         ...chartColumns.map(([key]) => point?.[key] ?? null),
         ...indices.map((column) => column === undefined ? null : sample[column]),
       ])
+      rowWritten()
     })
   }
   for (const sheet of [summary, samples, dictionary]) {
@@ -146,7 +164,12 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
   return workbook
 }
 
-export async function workbookBytes(laps: LapData[], reference?: LapData) {
-  const workbook = await createWorkbook(laps, reference)
+export async function workbookBytes(
+  laps: LapData[],
+  reference?: LapData,
+  onProgress?: (progress: WorkbookProgress) => void,
+) {
+  const workbook = await createWorkbook(laps, reference, onProgress)
+  onProgress?.({ phase: "pack" })
   return new Uint8Array(await workbook.xlsx.writeBuffer())
 }

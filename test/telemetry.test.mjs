@@ -163,3 +163,17 @@ test("matches every plotted channel and includes the unselected reference determ
   assert.equal(neutral["Grafica_Volante"], 90)
   assert.equal(neutral["Delta (s)"], 0.5)
 })
+
+test("reports completed workbook rows before packaging, including a restricted lap", async () => {
+  const lap = lapFixture("exported", 2, "Speed")
+  const events = []
+  const total = lap.telemetry.rows.length + 2
+  await workbookBytes([lap, { lap: { id: "restricted" } }], undefined, event => events.push(event))
+  assert.deepEqual(events[0], { phase: "rows", completed: 0, total })
+  assert.deepEqual(events.at(-2), { phase: "rows", completed: total, total })
+  assert.deepEqual(events.at(-1), { phase: "pack" })
+  for (let i = 1; i < events.length - 1; i++) {
+    assert.ok(events[i].completed > events[i - 1].completed)
+    assert.equal(events[i].total, total)
+  }
+})
