@@ -43,7 +43,7 @@ También puedes instalarla directamente desde GitHub con `npx skills add AdalZay
 
 ## Releases en GitHub
 
-En **Actions → Release → Run workflow**, elige `main`. El flujo genera un instalador `.deb` para Linux x64 y un `.exe` NSIS para Windows x64. Publica ambos en una sola release cuando terminan las dos compilaciones. La etiqueta sale de `version` en `src-tauri/tauri.conf.json`. Incrementa esa versión antes de publicar otra release.
+Cada push a `main` activa el workflow **Release**. Si la versión de `src-tauri/tauri.conf.json` tiene una etiqueta nueva, el flujo genera un instalador `.deb` para Linux x64 y un `.exe` NSIS para Windows x64. Publica ambos cuando terminan las dos compilaciones. Si la etiqueta ya existe, el flujo termina antes de compilar. También puedes ejecutar el workflow manualmente desde **Actions → Release → Run workflow** en `main`.
 
 ### Actualizar en Windows
 
