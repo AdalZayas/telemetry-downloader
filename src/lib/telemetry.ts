@@ -159,13 +159,12 @@ export function lapIds(value: string) {
   return [...new Set(value.split(",").map((id) => id.trim()).filter(Boolean))]
 }
 
-function distance(data: Telemetry, row: Cell[]) {
-  const progress = channel(data, row, "LapDistPct")
-  return progress !== null && progress >= 0 && progress <= 1 ? progress : null
-}
-
 export function lapProgress(data: Telemetry) {
-  const positions = data.rows.map((row) => distance(data, row))
+  const column = data.columns.get("lapdistpct")
+  const positions = data.rows.map((row) => {
+    const progress = column === undefined ? null : row[column]
+    return typeof progress === "number" && progress >= 0 && progress <= 1 ? progress : null
+  })
   const crossing = positions.findLastIndex((position, index) => {
     const next = positions[index + 1]
     return position !== null && position >= 0.99 && next != null && next <= 0.01
@@ -182,7 +181,7 @@ export function lapProgress(data: Telemetry) {
 
 export type Timeline = { seconds: (index: number) => number | null; source: string }
 
-export function timeline({ lap, telemetry }: LapData): Timeline | undefined {
+export function timeline({ lap, telemetry }: LapData, positions?: (number | null)[]): Timeline | undefined {
   if (!telemetry || telemetry.rows.length < 2) return
   for (const timeChannel of ["SessionTime", "LapTime", "Time"]) {
     if (!telemetry.columns.has(timeChannel.toLowerCase())) continue
@@ -196,56 +195,63 @@ export function timeline({ lap, telemetry }: LapData): Timeline | undefined {
   if (!duration || duration <= 0 || !Number.isFinite(duration) || lap.incomplete || lap.discontinuity || lap.missing) return
   const last = telemetry.rows.length - 1
   const hz = last / duration
-  const positions = lapProgress(telemetry)
-  const start = positions[0]
-  const end = positions[last]
+  const progress = positions ?? lapProgress(telemetry)
+  const start = progress[0]
+  const end = progress[last]
   // shortcut: cadence is inferred only for complete, near-60 Hz iRacing laps, use a provider timestamp when available.
   if (lap.car?.platform !== "iracing" || Math.abs(hz - 60) > 0.1 || start === null || start > 0.01 || end === null || end < 0.99) return
   return { source: "Estimado a partir de las muestras (~60 Hz)", seconds: (index) => (index / last) * duration }
 }
 
-export function compareLap(current: LapData, reference: LapData) {
-  const currentTime = timeline(current)
-  const referenceTime = timeline(reference)
-  if (current.lap.id === reference.lap.id || current.lap.track?.id === undefined ||
-      current.lap.track.id !== reference.lap.track?.id || !currentTime || !referenceTime ||
-      current.lap.incomplete || reference.lap.incomplete || current.lap.discontinuity ||
-      reference.lap.discontinuity || current.lap.missing || reference.lap.missing ||
-      !current.telemetry || !reference.telemetry) return
+export function prepareLapReference({ lap, telemetry }: LapData) {
+  const track = lap.track?.id
+  if (track === undefined || !telemetry || lap.incomplete || lap.discontinuity || lap.missing) return
+  const positions = lapProgress(telemetry)
+  const referenceTime = timeline({ lap, telemetry }, positions)
+  if (!referenceTime) return
 
   const points: { progress: number; time: number }[] = []
-  lapProgress(reference.telemetry).forEach((progress, index) => {
+  positions.forEach((progress, index) => {
     const time = referenceTime.seconds(index)
     if (progress !== null && time !== null && progress > (points.at(-1)?.progress ?? -1)) points.push({ progress, time })
   })
   if (points.length < 2 || points[0].progress > 0.01 || points.at(-1)!.progress < 0.99) return
 
-  return (progress: number, index: number) => {
-    const time = currentTime.seconds(index)
-    if (time === null || progress < points[0].progress || progress > points.at(-1)!.progress) return null
-    let low = 0
-    let high = points.length - 1
-    while (high - low > 1) {
-      const middle = Math.floor((high + low) / 2)
-      if (points[middle].progress <= progress) low = middle
-      else high = middle
+  return (current: LapData, currentTime: Timeline | undefined) => {
+    if (current.lap.id === lap.id || current.lap.track?.id !== track || !currentTime ||
+        current.lap.incomplete || current.lap.discontinuity || current.lap.missing || !current.telemetry) return
+    return (progress: number, index: number) => {
+      const time = currentTime.seconds(index)
+      if (time === null || progress < points[0].progress || progress > points.at(-1)!.progress) return null
+      let low = 0
+      let high = points.length - 1
+      while (high - low > 1) {
+        const middle = Math.floor((high + low) / 2)
+        if (points[middle].progress <= progress) low = middle
+        else high = middle
+      }
+      const a = points[low]
+      const b = points[high]
+      if (progress === a.progress) return time - a.time
+      if (progress === b.progress) return time - b.time
+      if (b.progress - a.progress > 0.02) return null
+      const fraction = (progress - a.progress) / (b.progress - a.progress)
+      return time - (a.time + fraction * (b.time - a.time))
     }
-    const a = points[low]
-    const b = points[high]
-    if (progress === a.progress) return time - a.time
-    if (progress === b.progress) return time - b.time
-    if (b.progress - a.progress > 0.02) return null
-    const fraction = (progress - a.progress) / (b.progress - a.progress)
-    return time - (a.time + fraction * (b.time - a.time))
   }
 }
 
-export function lapChartSeries(data: LapData, reference?: LapData) {
+export function compareLap(current: LapData, reference: LapData) {
+  return prepareLapReference(reference)?.(current, timeline(current))
+}
+
+export function lapChartSeries(data: LapData, reference?: LapData | ReturnType<typeof prepareLapReference>) {
   const { telemetry, lap } = data
   if (!telemetry) return
   const positions = lapProgress(telemetry)
-  const time = timeline(data)
-  const delta = reference ? compareLap(data, reference) : undefined
+  const time = timeline(data, positions)
+  const compare = typeof reference === "function" ? reference : reference && prepareLapReference(reference)
+  const delta = compare?.(data, time)
   const iracing = lap.car?.platform === "iracing"
   return {
     time,
@@ -281,8 +287,12 @@ export function tireReadings(data: Telemetry, wheel: typeof wheels[number]) {
     if (index === undefined) return null
     return data.rows.findLast((row) => typeof row[index] === "number")?.[index] as number | undefined ?? null
   }
+  const pressureColumn = data.columns.get(`${wheel.toLowerCase()}pressure`)
+  const firstPressure = pressureColumn === undefined
+    ? null
+    : data.rows.find((row) => typeof row[pressureColumn] === "number")?.[pressureColumn]
   return {
-    firstPressure: data.rows.map((row) => channel(data, row, `${wheel}pressure`)).find((value) => value !== null) ?? null,
+    firstPressure: typeof firstPressure === "number" ? firstPressure : null,
     pressure: last(`${wheel}pressure`),
     temperatures: [0, 1, 2].map((zone) => last(`${wheel}tireTemp[${zone}]`)),
     wear: data.headers.filter((name) => name.toUpperCase().startsWith(wheel) && /wear|tread/i.test(name))

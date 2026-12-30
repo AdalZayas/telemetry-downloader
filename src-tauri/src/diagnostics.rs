@@ -97,7 +97,13 @@ pub fn record(app: &AppHandle, event: &str) {
 }
 
 #[tauri::command]
-pub fn record_interaction(app: AppHandle, event: String, lap_count: Option<u32>) {
+pub fn record_interaction(
+    app: AppHandle,
+    event: String,
+    lap_count: Option<u32>,
+    row_count: Option<u32>,
+    byte_count: Option<u32>,
+) {
     if !matches!(
         event.as_str(),
         "connect"
@@ -112,6 +118,10 @@ pub fn record_interaction(app: AppHandle, event: String, lap_count: Option<u32>)
             | "export_dialog"
             | "export_cancelled"
             | "export_workbook"
+            | "export_worker_started"
+            | "export_rows_started"
+            | "export_pack_started"
+            | "export_save_requested"
             | "export_worker_failed"
             | "export_failed"
             | "export_finished"
@@ -120,9 +130,15 @@ pub fn record_interaction(app: AppHandle, event: String, lap_count: Option<u32>)
     ) {
         return;
     }
-    match lap_count {
-        Some(count) => record(&app, &format!("{event} lap_count={count}")),
-        None => record(&app, &event),
+    match (event.as_str(), lap_count, row_count, byte_count) {
+        ("export_rows_started", _, Some(count), _) => {
+            record(&app, &format!("{event} row_count={count}"))
+        }
+        ("export_save_requested", _, _, Some(count)) => {
+            record(&app, &format!("{event} bytes={count}"))
+        }
+        (_, Some(count), _, _) => record(&app, &format!("{event} lap_count={count}")),
+        _ => record(&app, &event),
     }
 }
 
@@ -185,7 +201,7 @@ pub fn watch_webview(app: &tauri::App) {
             ICoreWebView2ProcessFailedEventArgs2, COREWEBVIEW2_PROCESS_FAILED_KIND,
             COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
             COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-            COREWEBVIEW2_PROCESS_FAILED_REASON,
+            COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY,
         },
         ProcessFailedEventHandler,
     };
@@ -199,12 +215,14 @@ pub fn watch_webview(app: &tauri::App) {
                     if let Some(args) = args {
                         let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                         if args.ProcessFailedKind(&mut kind).is_ok() {
-                            let event = match kind {
-                                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-                                | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
-                                    "webview2_crash"
+                            let (event, kind_name) = match kind {
+                                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                                    ("webview2_crash", "BrowserProcessExited")
                                 }
-                                _ => "webview2_process_failed",
+                                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                                    ("webview2_crash", "RenderProcessExited")
+                                }
+                                _ => ("webview2_process_failed", "Other"),
                             };
                             let detail = args.cast::<ICoreWebView2ProcessFailedEventArgs2>().ok();
                             let reason = detail.as_ref().and_then(|details| {
@@ -215,10 +233,17 @@ pub fn watch_webview(app: &tauri::App) {
                                 let mut code = 0;
                                 details.ExitCode(&mut code).ok().map(|()| code)
                             });
+                            let reason_label = if reason
+                                == Some(COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY.0)
+                            {
+                                " reason_name=OutOfMemory"
+                            } else {
+                                ""
+                            };
                             record(
                                 &app,
                                 &format!(
-                                    "{event} kind={} reason={reason:?} exit_code={exit_code:?}",
+                                    "{event} kind={} reason={reason:?} exit_code={exit_code:?} kind_name={kind_name}{reason_label}",
                                     kind.0
                                 ),
                             );

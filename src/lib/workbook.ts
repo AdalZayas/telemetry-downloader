@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs"
-import { driverName, lapChartSeries, lapTime, sessionName, tireReadings, wheelNames, wheels, type LapData } from "./telemetry.ts"
+import { driverName, lapChartSeries, lapTime, prepareLapReference, sessionName, tireReadings, wheelNames, wheels, type LapData } from "./telemetry.ts"
 
 function headers(sheet: ExcelJS.Worksheet, labels: string[], widths: number[], pinned: number) {
   sheet.views = [{ state: "frozen", xSplit: pinned, ySplit: 1 }]
@@ -37,9 +37,16 @@ const chartColumns = [
   ["rpm", "Grafica_RPM", "rev/min", "Valor directo del canal RPM."],
 ] as const
 
-export async function createWorkbook(laps: LapData[], reference?: LapData) {
+export type WorkbookProgress = { phase: "rows"; completed: number; total: number } | { phase: "prepare" | "pack" }
+
+export async function createWorkbook(
+  laps: LapData[],
+  reference?: LapData,
+  onProgress?: (progress: WorkbookProgress) => void,
+) {
   if (!laps.length) throw new Error("Selecciona al menos una vuelta para exportar.")
-  const entries = laps.map((item) => ({ item, series: lapChartSeries(item, reference) }))
+  const comparison = reference && prepareLapReference(reference)
+  const entries = laps.map((item) => ({ item, series: lapChartSeries(item, comparison) }))
   const usedReference = reference && entries.some(({ series }) => series?.delta) ? reference : undefined
   const selectedIds = new Set(laps.map(({ lap }) => lap.id))
   if (usedReference && !selectedIds.has(usedReference.lap.id)) {
@@ -49,6 +56,16 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
   const sampleCount = entries.reduce((total, { item }) => total + (item.telemetry?.rows.length ?? 0), 0)
   if (sampleCount > 1_048_575 || entries.length > 1_048_575) {
     throw new Error("Excel admite 1 048 575 filas de datos por hoja. Exporta un grupo más pequeño de vueltas.")
+  }
+  const total = sampleCount + entries.length
+  const interval = Math.max(1, Math.ceil(total / 100))
+  let completed = 0
+  onProgress?.({ phase: "rows", completed, total })
+  const rowWritten = () => {
+    completed++
+    if (completed % interval === 0 || completed === total) {
+      onProgress?.({ phase: "rows", completed, total })
+    }
   }
   const workbook = new ExcelJS.Workbook()
   workbook.creator = "Telemetry Downloader"
@@ -129,15 +146,18 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
       role, lap.car?.platform, lap.track?.id, iracing ? "km/h" : "Origen CSV", iracing ? "°" : "Origen CSV",
     ])
     if (row.number % 2 === 0) row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF0F7F1" } }
+    rowWritten()
     if (!telemetry) continue
     const indices = [...names.keys()].map((key) => telemetry.columns.get(key))
     telemetry.rows.forEach((sample, index) => {
       const point = series?.point(index)
-      samples.addRow([
+      const values: ExcelJS.CellValue[] = [
         lap.id, index + 1, point ? point.elapsed : series?.time?.seconds(index), point?.progressFraction, point?.delta,
-        ...chartColumns.map(([key]) => point?.[key] ?? null),
-        ...indices.map((column) => column === undefined ? null : sample[column]),
-      ])
+      ]
+      for (const [key] of chartColumns) values.push(point?.[key] ?? null)
+      for (const column of indices) values.push(column === undefined ? null : sample[column])
+      samples.addRow(values)
+      rowWritten()
     })
   }
   for (const sheet of [summary, samples, dictionary]) {
@@ -146,7 +166,13 @@ export async function createWorkbook(laps: LapData[], reference?: LapData) {
   return workbook
 }
 
-export async function workbookBytes(laps: LapData[], reference?: LapData) {
-  const workbook = await createWorkbook(laps, reference)
+export async function workbookBytes(
+  laps: LapData[],
+  reference?: LapData,
+  onProgress?: (progress: WorkbookProgress) => void,
+) {
+  onProgress?.({ phase: "prepare" })
+  const workbook = await createWorkbook(laps, reference, onProgress)
+  onProgress?.({ phase: "pack" })
   return new Uint8Array(await workbook.xlsx.writeBuffer())
 }
