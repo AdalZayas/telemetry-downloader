@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs"
-import { driverName, lapChartSeries, lapTime, sessionName, tireReadings, wheelNames, wheels, type LapData } from "./telemetry.ts"
+import { driverName, lapChartSeries, lapTime, prepareLapReference, sessionName, tireReadings, wheelNames, wheels, type LapData } from "./telemetry.ts"
 
 function headers(sheet: ExcelJS.Worksheet, labels: string[], widths: number[], pinned: number) {
   sheet.views = [{ state: "frozen", xSplit: pinned, ySplit: 1 }]
@@ -45,7 +45,8 @@ export async function createWorkbook(
   onProgress?: (progress: WorkbookProgress) => void,
 ) {
   if (!laps.length) throw new Error("Selecciona al menos una vuelta para exportar.")
-  const entries = laps.map((item) => ({ item, series: lapChartSeries(item, reference) }))
+  const comparison = reference && prepareLapReference(reference)
+  const entries = laps.map((item) => ({ item, series: lapChartSeries(item, comparison) }))
   const usedReference = reference && entries.some(({ series }) => series?.delta) ? reference : undefined
   const selectedIds = new Set(laps.map(({ lap }) => lap.id))
   if (usedReference && !selectedIds.has(usedReference.lap.id)) {
@@ -150,11 +151,12 @@ export async function createWorkbook(
     const indices = [...names.keys()].map((key) => telemetry.columns.get(key))
     telemetry.rows.forEach((sample, index) => {
       const point = series?.point(index)
-      samples.addRow([
+      const values: ExcelJS.CellValue[] = [
         lap.id, index + 1, point ? point.elapsed : series?.time?.seconds(index), point?.progressFraction, point?.delta,
-        ...chartColumns.map(([key]) => point?.[key] ?? null),
-        ...indices.map((column) => column === undefined ? null : sample[column]),
-      ])
+      ]
+      for (const [key] of chartColumns) values.push(point?.[key] ?? null)
+      for (const column of indices) values.push(column === undefined ? null : sample[column])
+      samples.addRow(values)
       rowWritten()
     })
   }

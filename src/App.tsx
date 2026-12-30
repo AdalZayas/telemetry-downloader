@@ -111,11 +111,11 @@ function App() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
   const cache = useRef(new Map<string, Promise<LapData>>())
 
-  const readLap = useCallback((lap: Lap) => {
+  const readLap = useCallback((lap: Lap, keep = true) => {
     const cached = cache.current.get(lap.id)
     if (cached) return cached
     const request = loadLap(lap).then((data) => {
-      if (!data.telemetry && cache.current.get(lap.id) === request) cache.current.delete(lap.id)
+      if ((!keep || !data.telemetry) && cache.current.get(lap.id) === request) cache.current.delete(lap.id)
       return data
     })
     cache.current.set(lap.id, request)
@@ -290,9 +290,15 @@ function App() {
     try {
       await recordInteraction("export_started", exportSelection.length)
       const laps: LapData[] = []
-      for (const lap of exportSelection) {
-        laps.push(await readLap(lap))
-        setExportProgress({ phase: "download", completed: laps.length, total })
+      const batchSize = 3
+      let completed = 0
+      for (let offset = 0; offset < total; offset += batchSize) {
+        const batch = exportSelection.slice(offset, offset + batchSize)
+        laps.push(...await Promise.all(batch.map(async (lap) => {
+          const data = await readLap(lap, false)
+          setExportProgress({ phase: "download", completed: ++completed, total })
+          return data
+        })))
       }
       if (await exportLaps(laps, reference, setExportProgress)) {
         void recordInteraction("export_finished", laps.length)

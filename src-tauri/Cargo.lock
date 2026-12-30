@@ -4070,7 +4070,7 @@ dependencies = [
 
 [[package]]
 name = "telemetry-downloader"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "oauth2",
  "percent-encoding",
