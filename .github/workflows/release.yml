@@ -97,7 +97,11 @@ jobs:
             echo "Se esperaba un instalador de Windows con su firma."
             exit 1
           fi
-          installer="${installers[0]}"
+          installer="installers/Telemetry.Downloader_${tag#v}_x64-setup.exe"
+          if [[ "${installers[0]}" != "$installer" ]]; then
+            mv "${installers[0]}" "$installer"
+            mv "${installers[0]}.sig" "$installer.sig"
+          fi
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$installer")"
           jq -n --arg version "${tag#v}" --arg url "$url" --rawfile signature "$installer.sig" \
             '{version: $version, platforms: {"windows-x86_64": {url: $url, signature: ($signature | rtrimstr("\n") | rtrimstr("\r"))}}}' \
