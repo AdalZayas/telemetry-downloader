@@ -12,7 +12,7 @@ type Selection = {
   active?: string
   selected: ReadonlyMap<string, Lap>
   onPreview: (lap: Lap, fastest: boolean) => void
-  onToggle: (lap: Lap) => void
+  onToggle: (laps: readonly Lap[]) => void
 }
 
 const day = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium" })
@@ -29,23 +29,31 @@ function Sessions({ laps, active, selected, onPreview, onToggle }: Selection & {
     const first = session[0]
     const open = !closed.has(key)
     const fastestId = fastestCleanLap(session)?.id
+    const title = sessionName(first) + (first.session == null ? "" : ` · sesión ${first.session}`)
+    const allSelected = session.every((lap) => selected.has(lap.id))
+    const action = allSelected ? "Quitar todas" : "Seleccionar todas"
     return (
       <section key={key} className="border-t">
-        <button type="button" aria-expanded={open} onClick={() => setClosed((previous) => {
-          const next = new Set(previous)
-          if (next.has(key)) next.delete(key)
-          else next.add(key)
-          return next
-        })} className="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-          {open ? <ChevronDown size={14} className="text-muted-foreground" /> : <ChevronRight size={14} className="text-muted-foreground" />}
-          <span className="flex-1 text-xs font-semibold">{sessionName(first)}{first.session == null ? "" : ` · sesión ${first.session}`}</span>
-          <Badge variant="outline" className="font-mono text-muted-foreground">{session.length}</Badge>
-        </button>
+        <div className="flex items-center gap-1 pr-2">
+          <button type="button" aria-expanded={open} onClick={() => setClosed((previous) => {
+            const next = new Set(previous)
+            if (next.has(key)) next.delete(key)
+            else next.add(key)
+            return next
+          })} className="flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+            {open ? <ChevronDown size={14} className="shrink-0 text-muted-foreground" /> : <ChevronRight size={14} className="shrink-0 text-muted-foreground" />}
+            <span className="flex-1 text-xs font-semibold">{title}</span>
+            <Badge variant="outline" className="font-mono text-muted-foreground">{session.length}</Badge>
+          </button>
+          <Button size="sm" variant="outline" aria-label={`${action} las vueltas de ${title}`} onClick={() => onToggle(session)}>
+            {action}
+          </Button>
+        </div>
         {open && session.map((lap) => {
           const fastest = lap.id === fastestId
           return (
             <div key={lap.id} className={`flex items-center gap-1 border-t border-border/55 pl-6 pr-2 ${active === lap.id ? "bg-primary/10" : "hover:bg-accent/60"}`}>
-              <input type="checkbox" className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring" aria-label={`Seleccionar vuelta ${lap.lapNumber ?? lap.id} de ${name}`} checked={selected.has(lap.id)} onChange={() => onToggle(lap)} />
+              <input type="checkbox" className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring" aria-label={`Seleccionar vuelta ${lap.lapNumber ?? lap.id} de ${name}`} checked={selected.has(lap.id)} onChange={() => onToggle([lap])} />
               <button type="button" onClick={() => onPreview(lap, fastest)} aria-current={active === lap.id ? "true" : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">Vuelta {lap.lapNumber ?? "—"}</span>
