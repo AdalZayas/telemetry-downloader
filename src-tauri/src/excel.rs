@@ -3,6 +3,7 @@ mod schema;
 use crate::{
     auth::Garage,
     diagnostics::record,
+    garage_api::ApiSession,
     telemetry::{
         cell, download_lap, id, iracing, wear_channel, Cell, Reference, Series, Telemetry, WHEELS,
     },
@@ -179,11 +180,12 @@ pub struct ExportResult {
 
 async fn stage_lap(
     garage: &Garage,
+    api: &ApiSession,
     lap: Value,
     path: PathBuf,
     reference: Option<Arc<Reference>>,
 ) -> Result<StagedLap, String> {
-    let (lap, csv) = download_lap(garage, lap).await;
+    let (lap, csv) = download_lap(garage, api, lap).await;
     tauri::async_runtime::spawn_blocking(move || {
         StagedLap::stage(lap, csv, path, reference.as_deref())
     })
@@ -212,6 +214,7 @@ pub async fn export_excel(
         return Err("Selecciona al menos una vuelta para exportar.".into());
     }
 
+    let api = garage.api_session().await?;
     let workspace = tempfile::tempdir().map_err(|error| error.to_string())?;
     let total = laps.len();
     let mut completed = 0;
@@ -221,7 +224,14 @@ pub async fn export_excel(
         .and_then(|reference| laps.iter().position(|lap| id(lap) == id(reference)));
     let reference_lap = reference_slot.map(|slot| laps.remove(slot)).or(reference);
     let reference = if let Some(lap) = reference_lap {
-        let staged = stage_lap(&garage, lap, workspace.path().join("reference.csv"), None).await?;
+        let staged = stage_lap(
+            &garage,
+            &api,
+            lap,
+            workspace.path().join("reference.csv"),
+            None,
+        )
+        .await?;
         if reference_slot.is_some() {
             completed += 1;
             let _ = progress.send(Progress::Download { completed, total });
@@ -243,11 +253,13 @@ pub async fn export_excel(
     .map_err(|error| error.to_string())??;
 
     let garage = garage.inner();
+    let api = api.as_ref();
     let directory = workspace.path();
     let comparison_input = comparison.clone();
     let mut downloads = stream::iter(laps.into_iter().enumerate().map(move |(slot, lap)| {
         stage_lap(
             garage,
+            api,
             lap,
             directory.join(format!("{slot}.csv")),
             comparison_input.clone(),

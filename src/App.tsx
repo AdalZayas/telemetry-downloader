@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
+import { getVersion } from "@tauri-apps/api/app"
 import { Activity, Check, ChevronsUpDown, Download, FileWarning, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -107,7 +108,25 @@ function App() {
   const exporting = exportProgress !== undefined
   const [updating, setUpdating] = useState(false)
   const [updateVersion, setUpdateVersion] = useState<string>()
+  const [appVersion, setAppVersion] = useState<string>()
+  const windows = /Windows/i.test(navigator.userAgent)
+  const [checkingOnStartup, setCheckingOnStartup] = useState(windows)
+  const startupCheck = useRef<Promise<string | null> | null>(null)
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
+  useEffect(() => {
+    let current = true
+    void getVersion().then((version) => { if (current) setAppVersion(version) }).catch(() => {})
+    if (windows) {
+      startupCheck.current ??= invoke<string | null>("check_update")
+      void startupCheck.current.then((version) => {
+        if (current && version) setUpdateVersion(version)
+      }).catch(() => {}).finally(() => {
+        if (current) setCheckingOnStartup(false)
+      })
+    }
+    return () => { current = false }
+  }, [windows])
+
   const comparison = reference?.lap.id === active?.id ? undefined : reference?.reference ?? undefined
 
   useEffect(() => {
@@ -248,7 +267,7 @@ function App() {
   const exportSelection = selected.size ? [...selected.values()] : active ? [active] : []
 
   async function updateApp() {
-    if (updating || exporting) return
+    if (checkingOnStartup || updating || exporting) return
     setUpdating(true)
     setNotice(undefined)
     try {
@@ -320,10 +339,10 @@ function App() {
             <Button variant="outline" onClick={() => {
               void invoke("open_diagnostics").catch((error) => setNotice({ text: message(error), error: true }))
             }}><FileWarning /> Registros</Button>
-            {/Windows/i.test(navigator.userAgent) && (
-              <Button variant="outline" disabled={updating || exporting} onClick={() => void updateApp()}>
-                {updating ? <LoadingIcon /> : <RefreshCw />}
-                {updating ? (updateVersion ? "Descargando actualización…" : "Buscando actualización…")
+            {windows && (
+              <Button variant="outline" disabled={checkingOnStartup || updating || exporting} onClick={() => void updateApp()}>
+                {checkingOnStartup || updating ? <LoadingIcon /> : <RefreshCw />}
+                {checkingOnStartup || updating ? (updateVersion ? "Descargando actualización…" : "Buscando actualización…")
                   : updateVersion ? `Instalar v${updateVersion}` : "Buscar actualización"}
               </Button>
             )}
@@ -415,6 +434,9 @@ function App() {
           </div>
         </div>
       </main>
+      {appVersion && <footer className="mx-auto max-w-[1680px] px-4 pb-6 text-right text-xs text-muted-foreground md:px-7">
+        Versión {appVersion}
+      </footer>}
     </>
   )
 }

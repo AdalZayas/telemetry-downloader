@@ -1,4 +1,4 @@
-use crate::{auth::Garage, fetch_garage, Endpoint};
+use crate::{auth::Garage, garage_api::ApiSession, Endpoint};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -433,14 +433,18 @@ impl<'a> Series<'a> {
     }
 }
 
-pub async fn download_lap(garage: &Garage, lap: Value) -> (Value, Result<String, String>) {
+pub async fn download_lap(
+    garage: &Garage,
+    api: &ApiSession,
+    lap: Value,
+) -> (Value, Result<String, String>) {
     let lap_id = id(&lap).to_owned();
-    let detail = fetch_garage(garage, Endpoint::Lap { id: lap_id.clone() });
+    let detail = api.get(garage, Endpoint::Lap { id: lap_id.clone() });
     let csv = async {
         if lap["canViewTelemetry"] == false {
             Err(RESTRICTED.to_owned())
         } else {
-            fetch_garage(garage, Endpoint::Telemetry { id: lap_id }).await
+            api.get(garage, Endpoint::Telemetry { id: lap_id }).await
         }
     };
     let (detail, csv) = tokio::join!(detail, csv);
@@ -470,7 +474,8 @@ pub async fn preview_lap(
     lap: Value,
     reference: Option<Reference>,
 ) -> Result<Preview, String> {
-    let (lap, csv) = download_lap(&garage, lap).await;
+    let api = garage.api_session().await?;
+    let (lap, csv) = download_lap(&garage, &api, lap).await;
     tauri::async_runtime::spawn_blocking(move || {
         match csv.and_then(|csv| Telemetry::parse(&csv).map_err(str::to_owned)) {
             Ok(telemetry) => {
