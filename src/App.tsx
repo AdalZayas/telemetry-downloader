@@ -219,12 +219,15 @@ function App() {
     }
   }
 
-  function toggleSelection(lap: Lap) {
-    void recordInteraction("lap_selected")
+  function toggleSelection(laps: readonly Lap[]) {
+    void recordInteraction("lap_selected", laps.length)
     setSelected((before) => {
       const next = new Map(before)
-      if (next.has(lap.id)) next.delete(lap.id)
-      else next.set(lap.id, lap)
+      const allSelected = laps.every((lap) => before.has(lap.id))
+      for (const lap of laps) {
+        if (allSelected) next.delete(lap.id)
+        else next.set(lap.id, lap)
+      }
       return next
     })
   }
@@ -376,7 +379,7 @@ function App() {
               {selected.size > 0 ? <ul className="flex max-h-32 flex-wrap gap-2 overflow-y-auto p-3">
                 {[...selected.values()].map((lap) => (
                   <li key={lap.id} className="min-w-0 max-w-full">
-                    <button type="button" onClick={() => toggleSelection(lap)} aria-label={`Quitar vuelta ${lap.lapNumber ?? lap.id} de ${driverName(lap.driver)} (${lapTime(lap.lapTime)})`} className="flex max-w-full items-center gap-1.5 rounded-md border bg-secondary px-2 py-1 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                    <button type="button" onClick={() => toggleSelection([lap])} aria-label={`Quitar vuelta ${lap.lapNumber ?? lap.id} de ${driverName(lap.driver)} (${lapTime(lap.lapTime)})`} className="flex max-w-full items-center gap-1.5 rounded-md border bg-secondary px-2 py-1 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
                       <span className="truncate">{driverName(lap.driver)} · V{lap.lapNumber ?? "—"} · {lapTime(lap.lapTime)}</span><X size={13} className="shrink-0" />
                     </button>
                   </li>
