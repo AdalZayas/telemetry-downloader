@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Activity, Check, ChevronsUpDown, Download, FileWarning, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +14,7 @@ import { Preview } from "@/components/preview"
 import { catalogs, findLap, findLaps, lapDateAfter, loadLap, message, type Filter } from "@/lib/garage"
 import { recordInteraction } from "@/lib/diagnostics"
 import { exportLaps, type ExportProgress } from "@/lib/export"
-import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapData } from "@/lib/telemetry"
+import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapPreview, type PreviewReference } from "@/lib/telemetry"
 
 type Option = { value: string; label: string }
 type Lookup = { filter: Filter; offset: number; total: number }
@@ -63,10 +63,9 @@ function ExcelProgress({ progress }: { progress: ExportProgress }) {
     dialog: "Elige dónde guardar el Excel",
     prepare: "Preparando los datos del Excel",
     rows: "Escribiendo filas del Excel",
-    pack: "Comprimiendo el Excel",
-    save: "Guardando el archivo",
+    pack: "Comprimiendo y guardando el Excel",
   }
-  const stage = progress.phase === "download" ? 1 : progress.phase === "save" ? 3 : 2
+  const stage = progress.phase === "pack" ? 3 : progress.phase === "rows" || progress.phase === "prepare" ? 2 : 1
   return (
     <div className="mb-4 grid gap-2 rounded-lg border bg-card p-3 text-sm">
       <div className="flex flex-wrap justify-between gap-2">
@@ -96,9 +95,9 @@ function App() {
   const [searched, setSearched] = useState(false)
   const [searching, setSearching] = useState(false)
   const [active, setActive] = useState<Lap>()
-  const [loaded, setLoaded] = useState<{ active: Lap; attempt: number; data: LapData }>()
+  const [loaded, setLoaded] = useState<{ active: Lap; attempt: number; comparison?: PreviewReference; data: LapPreview }>()
   const [previewAttempt, setPreviewAttempt] = useState(0)
-  const [reference, setReference] = useState<LapData>()
+  const [reference, setReference] = useState<LapPreview>()
   const [selected, setSelected] = useState<Map<string, Lap>>(new Map())
   const [pilotKey, setPilotKey] = useState<string>()
   const [sessionFilter, setSessionFilter] = useState<Filter>()
@@ -109,32 +108,19 @@ function App() {
   const [updating, setUpdating] = useState(false)
   const [updateVersion, setUpdateVersion] = useState<string>()
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
-  const cache = useRef(new Map<string, Promise<LapData>>())
-
-  const readLap = useCallback((lap: Lap, keep = true) => {
-    const cached = cache.current.get(lap.id)
-    if (cached) return cached
-    const request = loadLap(lap).then((data) => {
-      if ((!keep || !data.telemetry) && cache.current.get(lap.id) === request) cache.current.delete(lap.id)
-      return data
-    })
-    cache.current.set(lap.id, request)
-    return request
-  }, [])
+  const comparison = reference?.lap.id === active?.id ? undefined : reference?.reference ?? undefined
 
   useEffect(() => {
-    if (!active) {
-      return
-    }
+    if (!active) return
     let current = true
-    void readLap(active).then((data) => {
-      if (!current) return
-      setLoaded({ active, attempt: previewAttempt, data })
+    void loadLap(active, comparison).then((data) => {
+      if (current) setLoaded({ active, attempt: previewAttempt, comparison, data })
     })
     return () => { current = false }
-  }, [active, previewAttempt, readLap])
+  }, [active, comparison, previewAttempt])
 
-  const detail = loaded && loaded.active === active && loaded.attempt === previewAttempt ? loaded.data : undefined
+  const detail = loaded && loaded.active === active && loaded.attempt === previewAttempt
+    && loaded.comparison === comparison ? loaded.data : undefined
   const previewing = Boolean(active && !detail)
 
   const options = useMemo(() => {
@@ -171,7 +157,6 @@ function App() {
     void recordInteraction("disconnect")
     try {
       await invoke("logout")
-      cache.current.clear()
       setAccount(undefined)
       setRows([])
       setLookup(undefined)
@@ -285,26 +270,16 @@ function App() {
   async function download() {
     if (!exportSelection.length || exporting || updating) return
     const total = exportSelection.length
-    setExportProgress({ phase: "download", completed: 0, total })
+    setExportProgress({ phase: "dialog" })
     setNotice(undefined)
     try {
-      await recordInteraction("export_started", exportSelection.length)
-      const laps: LapData[] = []
-      const batchSize = 3
-      let completed = 0
-      for (let offset = 0; offset < total; offset += batchSize) {
-        const batch = exportSelection.slice(offset, offset + batchSize)
-        laps.push(...await Promise.all(batch.map(async (lap) => {
-          const data = await readLap(lap, false)
-          setExportProgress({ phase: "download", completed: ++completed, total })
-          return data
-        })))
-      }
-      if (await exportLaps(laps, reference, setExportProgress)) {
-        void recordInteraction("export_finished", laps.length)
-        const withoutData = laps.filter((item) => !item.telemetry).length
+      await recordInteraction("export_started", total)
+      const result = await exportLaps(exportSelection, reference?.lap, setExportProgress)
+      if (result) {
+        void recordInteraction("export_finished", total)
+        const { withoutData } = result
         setNotice({
-          text: `Excel guardado con ${laps.length} ${laps.length === 1 ? "vuelta" : "vueltas"}.${
+          text: `Excel guardado con ${total} ${total === 1 ? "vuelta" : "vueltas"}.${
             withoutData ? ` ${withoutData} sin muestras. El motivo se incluye en Resumen.` : ""}`,
         })
       }

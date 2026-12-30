@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
-import { parseTelemetry, type CatalogItem, type Lap, type LapData, type Page, type Team, type User } from "./telemetry.ts"
+import { type CatalogItem, type Lap, type LapPreview, type PreviewReference, type Page, type Team, type User } from "./telemetry.ts"
 
 export type Filter = { track: number; car?: number; team?: string; after?: string }
 export type DrivingEvent = { id: string; name?: string; startedAt?: string; track?: CatalogItem }
@@ -15,7 +15,7 @@ export function lapDateAfter(period: string, now = new Date()) {
 
 type Endpoint =
   | { kind: "me" | "cars" | "tracks" | "teams" }
-  | { kind: "lap" | "telemetry" | "event"; id: string }
+  | { kind: "lap" | "event"; id: string }
   | ({ kind: "laps"; offset: number; grouped?: boolean; driver?: string; event?: string } & Filter)
   | ({ kind: "events"; offset: number; driver: string } & Filter)
 
@@ -74,13 +74,10 @@ export function findLap(id: string) {
   return json<Lap>({ kind: "lap", id })
 }
 
-export async function loadLap(lap: Lap): Promise<LapData> {
-  const detail = findLap(lap.id).catch(() => lap)
-  const csv = lap.canViewTelemetry === false
-    ? Promise.resolve({ warning: "Garage61 marca esta vuelta como no compartida o sin telemetría." })
-    : raw({ kind: "telemetry", id: lap.id })
-      .then((text) => ({ telemetry: parseTelemetry(text) }))
-      .catch((error: unknown) => ({ warning: message(error) }))
-  const [metadata, result] = await Promise.all([detail, csv])
-  return { lap: metadata, ...result }
+export async function loadLap(lap: Lap, reference?: PreviewReference): Promise<LapPreview> {
+  try {
+    return await invoke<LapPreview>("preview_lap", { lap, reference })
+  } catch (error) {
+    return { lap, points: [], warning: message(error) }
+  }
 }

@@ -1,4 +1,3 @@
-import { useMemo } from "react"
 import { Activity, CircleGauge, Flag, Fuel, Star, Timer } from "lucide-react"
 import { Brush, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { Badge } from "@/components/ui/badge"
@@ -7,7 +6,7 @@ import { LoadingIcon } from "@/components/loading-icon"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { driverName, lapChartSeries, lapTime, tireReadings, wheels, wheelNames, type Lap, type LapData } from "@/lib/telemetry"
+import { driverName, lapTime, wheels, wheelNames, type Lap, type LapPreview, type PreviewPoint } from "@/lib/telemetry"
 
 const number = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 })
 const format = (value?: number | null) => typeof value === "number" && Number.isFinite(value) ? number.format(value) : "—"
@@ -16,11 +15,10 @@ const green = "#69e880"
 const gold = "#ebc474"
 const red = "#ff8585"
 
-type Point = Record<string, number | null>
 type Signal = { key: string; label: string; color: string }
 
 function Trace({ title, points, signals, unit = "", percent = false, signed = false, gears = false, zoom = false, formatValue = format }: {
-  title: string; points: Point[]; signals: Signal[]; unit?: string; percent?: boolean; signed?: boolean
+  title: string; points: PreviewPoint[]; signals: Signal[]; unit?: string; percent?: boolean; signed?: boolean
   gears?: boolean; zoom?: boolean; formatValue?: (value: number) => string
 }) {
   const visible = signals.filter(({ key }) => points.some((point) => point[key] != null))
@@ -59,21 +57,10 @@ function Trace({ title, points, signals, unit = "", percent = false, signed = fa
 export function Preview({
   lap, data, reference, busy, fastest, toggleReference, retry,
 }: {
-  lap?: Lap; data?: LapData; reference?: LapData; busy: boolean; fastest: boolean; toggleReference: () => void; retry: () => void
+  lap?: Lap; data?: LapPreview; reference?: LapPreview; busy: boolean; fastest: boolean; toggleReference: () => void; retry: () => void
 }) {
-  const telemetry = data?.telemetry
   const iracing = (data?.lap ?? lap)?.car?.platform === "iracing"
-  const series = useMemo(() => data && lapChartSeries(data, reference), [data, reference])
-  const delta = series?.delta
-  const points = useMemo(() => {
-    if (!telemetry || !series) return []
-    const points: Point[] = []
-    telemetry.rows.forEach((_, index) => {
-      const point = series.point(index)
-      if (point) points.push(point)
-    })
-    return points
-  }, [telemetry, series])
+  const points = data?.points ?? []
 
   if (!lap) return (
     <Card className="min-h-[410px] gap-0 overflow-hidden bg-card p-0">
@@ -88,7 +75,7 @@ export function Preview({
 
   const info = data?.lap ?? lap
   const isReference = reference?.lap.id === lap.id
-  const worn = telemetry?.headers.some((name) => /wear|tread/i.test(name))
+  const worn = data?.hasWear
   const charts = [
     { title: "Velocidad", unit: iracing ? " km/h" : "", signals: [{ key: "speed", label: "Velocidad", color: green }] },
     { title: "Acelerador y freno", unit: "%", percent: true, signals: [{ key: "throttle", label: "Acelerador", color: green }, { key: "brake", label: "Freno", color: red }] },
@@ -115,7 +102,7 @@ export function Preview({
           <p className="text-sm text-muted-foreground">{driverName(info.driver)}{info.car?.name ? ` · ${info.car.name}` : ""}</p>
           <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">ID {info.id}</p>
         </div>
-        <Button size="sm" variant={isReference ? "secondary" : "outline"} disabled={!telemetry || busy} onClick={toggleReference} aria-pressed={isReference}>
+        <Button size="sm" variant={isReference ? "secondary" : "outline"} disabled={!data?.tires || busy} onClick={toggleReference} aria-pressed={isReference}>
           <Star className={isReference ? "fill-gold text-gold" : ""} />{isReference ? "Quitar referencia" : "Usar como referencia"}
         </Button>
       </div>
@@ -140,7 +127,7 @@ export function Preview({
         <TabsContent value="inputs" className="space-y-3 p-3 sm:p-4">
           <p className="px-1 text-xs text-muted-foreground">
             {reference && !isReference
-              ? delta
+              ? data?.hasDelta
                 ? `Referencia: ${driverName(reference.lap.driver)} · ${lapTime(reference.lap.lapTime)}. Cuando el CSV carece de tiempo, el delta usa la cadencia estimada.`
                 : "Delta no disponible. La referencia debe tener tiempos utilizables y pertenecer al mismo trazado."
               : isReference ? "Selecciona otra vuelta para compararla con esta referencia." : "Marca una vuelta como referencia para calcular el delta al abrir otra del mismo trazado."}
@@ -155,13 +142,13 @@ export function Preview({
             ))}
           </dl>
           <p className="text-xs text-muted-foreground">Lecturas en las unidades de origen de Garage61. Las tres temperaturas corresponden a las zonas 0, 1 y 2.</p>
-          {telemetry && <div className="overflow-x-auto rounded-lg border">
+          {data?.tires && <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted text-xs text-muted-foreground"><tr>
                 {["Rueda", "Presión inicial", "Presión final", "Temperaturas finales", ...(worn ? ["Desgaste final"] : [])].map((label) => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
               </tr></thead>
-              <tbody>{wheels.map((wheel) => {
-                const readings = tireReadings(telemetry, wheel)
+              <tbody>{data.tires.map((readings, index) => {
+                const wheel = wheels[index]
                 return <tr key={wheel} className="border-t">
                   <th scope="row" className="p-3 font-medium">{wheelNames[wheel]}</th>
                   <td className="p-3 font-mono">{format(readings.firstPressure)}</td>
