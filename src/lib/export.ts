@@ -6,7 +6,7 @@ import type { WorkbookProgress } from "./workbook.ts"
 
 export type ExportProgress = WorkbookProgress
   | { phase: "download"; completed: number; total: number }
-  | { phase: "dialog" | "prepare" | "save" }
+  | { phase: "dialog" | "save" }
 
 export async function exportLaps(laps: LapData[], reference: LapData | undefined, onProgress: (progress: ExportProgress) => void) {
   onProgress({ phase: "dialog" })
@@ -32,7 +32,15 @@ export async function exportLaps(laps: LapData[], reference: LapData | undefined
           void recordInteraction("export_worker_failed")
           reject(new Error(data.error))
         }
-        else if ("progress" in data) onProgress(data.progress)
+        else if ("progress" in data) {
+          const progress = data.progress
+          if (progress.phase === "prepare") void recordInteraction("export_worker_started")
+          if (progress.phase === "rows" && progress.completed === 0) {
+            void recordInteraction("export_rows_started", undefined, { rowCount: progress.total })
+          }
+          if (progress.phase === "pack") void recordInteraction("export_pack_started")
+          onProgress(progress)
+        }
         else resolve(data.bytes)
       }
       worker.onerror = worker.onmessageerror = () => {
@@ -42,6 +50,7 @@ export async function exportLaps(laps: LapData[], reference: LapData | undefined
       worker.postMessage({ laps, reference })
     })
     onProgress({ phase: "save" })
+    await recordInteraction("export_save_requested", undefined, { byteCount: bytes.byteLength })
     await invoke("save_excel", bytes, { headers: { "export-path": encodeURIComponent(path) } })
     return true
   } finally {

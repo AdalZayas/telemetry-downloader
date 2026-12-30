@@ -37,7 +37,7 @@ const chartColumns = [
   ["rpm", "Grafica_RPM", "rev/min", "Valor directo del canal RPM."],
 ] as const
 
-export type WorkbookProgress = { phase: "rows"; completed: number; total: number } | { phase: "pack" }
+export type WorkbookProgress = { phase: "rows"; completed: number; total: number } | { phase: "prepare" | "pack" }
 
 export async function createWorkbook(
   laps: LapData[],
@@ -171,6 +171,7 @@ export async function workbookBytes(
   reference?: LapData,
   onProgress?: (progress: WorkbookProgress) => void,
 ) {
+  onProgress?.({ phase: "prepare" })
   const workbook = await createWorkbook(laps, reference, onProgress)
   onProgress?.({ phase: "pack" })
   return new Uint8Array(await workbook.xlsx.writeBuffer())
