@@ -1,6 +1,7 @@
 mod auth;
 mod diagnostics;
 mod excel;
+mod garage_api;
 mod telemetry;
 mod update;
 
@@ -45,6 +46,28 @@ enum Endpoint {
 }
 
 impl Endpoint {
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::Me => "me",
+            Self::Cars => "cars",
+            Self::Tracks => "tracks",
+            Self::Teams => "teams",
+            Self::Laps { .. } => "laps",
+            Self::Events { .. } => "events",
+            Self::Event { .. } => "event",
+            Self::Lap { .. } => "lap",
+            Self::Telemetry { .. } => "telemetry",
+        }
+    }
+
+    fn cache_key(&self) -> Option<String> {
+        match self {
+            Self::Lap { id } => Some(format!("{id}.json")),
+            Self::Telemetry { id } => Some(format!("{id}.csv")),
+            _ => None,
+        }
+    }
+
     fn url(&self) -> Result<Url, String> {
         let mut url = Url::parse("https://garage61.net/api/v1/").expect("API URL");
         let add_id = |url: &mut Url, kind: &str, id: &str, csv: bool| -> Result<(), String> {
@@ -152,42 +175,7 @@ impl Endpoint {
 
 #[tauri::command]
 async fn garage_get(garage: State<'_, Garage>, endpoint: Endpoint) -> Result<String, String> {
-    fetch_garage(&garage, endpoint).await
-}
-
-async fn fetch_garage(garage: &Garage, endpoint: Endpoint) -> Result<String, String> {
-    let url = endpoint.url()?;
-    let token = garage.access_token().await?;
-    let mut response = garage
-        .http
-        .get(url)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|_| "Garage61 no respondió. Revisa tu conexión y vuelve a intentar.")?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(match status.as_u16() {
-            401 => "Garage61 rechazó la sesión (401). Desconecta la cuenta y vuelve a iniciar sesión.".into(),
-            403 => "Garage61 restringe el acceso a estos datos (403).".into(),
-            404 => "Garage61 no encontró estos datos (404).".into(),
-            429 => "Garage61 limitó temporalmente las consultas (429). Espera un momento y vuelve a intentar.".into(),
-            code => format!("Garage61 no pudo atender la consulta (HTTP {code})."),
-        });
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "La descarga de Garage61 quedó incompleta.")?
-    {
-        if bytes.len() + chunk.len() > 24 * 1024 * 1024 {
-            return Err("La respuesta de Garage61 supera el tamaño admitido (24 MB).".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    String::from_utf8(bytes)
-        .map_err(|_| "Garage61 devolvió texto con una codificación no válida.".into())
+    garage.api_session().await?.get(&garage, endpoint).await
 }
 
 pub fn run() {

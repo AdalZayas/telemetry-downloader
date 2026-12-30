@@ -1,7 +1,8 @@
+use crate::garage_api::ApiSession;
 use oauth2::{CsrfToken, PkceCodeChallenge};
 use reqwest::Client;
 use serde::Deserialize;
-use std::{future::pending, io, time::Duration};
+use std::{future::pending, io, sync::Arc, time::Duration};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::{
@@ -24,6 +25,7 @@ pub struct Garage {
 }
 
 struct Session {
+    api: Arc<ApiSession>,
     access: String,
     refresh: Option<String>,
     expires: Instant,
@@ -50,9 +52,21 @@ impl Garage {
         }
     }
 
-    pub async fn access_token(&self) -> Result<String, String> {
+    pub async fn api_session(&self) -> Result<Arc<ApiSession>, String> {
+        self.session
+            .lock()
+            .await
+            .as_ref()
+            .map(|session| Arc::clone(&session.api))
+            .ok_or_else(|| "Conecta tu cuenta de Garage61.".into())
+    }
+
+    pub async fn access_token(&self, api: &ApiSession) -> Result<String, String> {
         let mut session = self.session.lock().await;
-        let active = session.as_mut().ok_or("Conecta tu cuenta de Garage61.")?;
+        let active = session
+            .as_mut()
+            .filter(|active| std::ptr::eq(Arc::as_ptr(&active.api), api))
+            .ok_or("Conecta tu cuenta de Garage61.")?;
         if Instant::now() < active.expires {
             return Ok(active.access.clone());
         }
@@ -65,14 +79,15 @@ impl Garage {
             &[("grant_type", "refresh_token"), ("refresh_token", refresh)],
         )
         .await?;
-        *active = tokens.into_session(active.refresh.take());
+        *active = tokens.into_session(active.refresh.take(), Arc::clone(&active.api));
         Ok(active.access.clone())
     }
 }
 
 impl TokenResponse {
-    fn into_session(self, previous_refresh: Option<String>) -> Session {
+    fn into_session(self, previous_refresh: Option<String>, api: Arc<ApiSession>) -> Session {
         Session {
+            api,
             access: self.access_token,
             refresh: self.refresh_token.or(previous_refresh),
             expires: Instant::now() + Duration::from_secs(self.expires_in.saturating_sub(30)),
@@ -156,7 +171,11 @@ pub async fn login(app: AppHandle, garage: State<'_, Garage>) -> Result<(), Stri
         ],
     )
     .await?;
-    *garage.session.lock().await = Some(tokens.into_session(None));
+    let mut session = garage.session.lock().await;
+    if let Some(previous) = session.replace(tokens.into_session(None, Arc::new(ApiSession::new())))
+    {
+        previous.api.close();
+    }
     Ok(())
 }
 
@@ -170,7 +189,9 @@ fn bind_error(error: io::Error) -> String {
 
 #[tauri::command]
 pub async fn logout(garage: State<'_, Garage>) -> Result<(), String> {
-    *garage.session.lock().await = None;
+    if let Some(previous) = garage.session.lock().await.take() {
+        previous.api.close();
+    }
     Ok(())
 }
 

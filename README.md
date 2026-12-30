@@ -19,6 +19,8 @@ Conecta Garage61 en el navegador del sistema. La app usa el cliente OAuth de MTM
 
 Filtra por circuito, coche y equipo, o pega uno o varios IDs separados por comas para buscarlos directamente. Usa **Hoy** para buscar desde la medianoche local o **Últimos 30 días** para buscar desde 30 días atrás. Selecciona un piloto y abre un evento para ver sus sesiones con el detalle de vueltas de Garage61. Las vueltas marcadas aparecen encima de las sesiones y se conservan al cambiar de piloto. Marca una vuelta con **Usar como referencia** y abre otra del mismo trazado para comparar el delta. Garage61 puede listar vueltas cuyo detalle o CSV está restringido.
 
+La aplicación hace una solicitud de Garage61 a la vez y respeta las esperas indicadas por la API. Reutiliza los detalles y CSV de las vueltas en un archivo temporal asociado a la sesión.
+
 ## Excel
 
 Puedes exportar la vuelta que estás viendo o marcar varias en la lista. **Resumen** contiene una fila por vuelta con IDs, piloto, sesión, tiempos, combustible, compuesto, incidencias y lecturas de llantas disponibles. **Telemetría** contiene una fila por muestra, con las columnas `Grafica_*` que reproducen las gráficas y los canales `CSV.*` en sus unidades de origen. **Diccionario** documenta las unidades, conversiones, valores vacíos y reglas del delta. Las hojas tienen filtros y encabezados fijos.
@@ -47,6 +49,6 @@ Cada push a `main` activa el workflow **Release**. Si la versión de `src-tauri/
 
 ### Actualizar en Windows
 
-Si tienes una versión anterior a 0.2.0, descarga el instalador .exe desde [Releases](https://github.com/AdalZayas/telemetry-downloader/releases/latest) y ejecútalo con la app cerrada, sobre la instalación existente. Desde 0.2.0 puedes usar **Buscar actualización** y, si hay una versión nueva, **Instalar**. La app comprueba la firma de Tauri antes de ejecutar el instalador. En Linux se actualiza instalando el .deb de la release.
+Si tienes una versión anterior a 0.2.0, descarga el instalador .exe desde [Releases](https://github.com/AdalZayas/telemetry-downloader/releases/latest) y ejecútalo con la app cerrada, sobre la instalación existente. La app comprueba si hay una versión nueva al abrir en Windows. También puedes usar **Buscar actualización** en cualquier momento y elegir **Instalar** cuando haya una nueva versión. El pie de la ventana muestra la versión actual. La app comprueba la firma de Tauri antes de ejecutar el instalador. En Linux se actualiza instalando el .deb de la release.
 
 El workflow de Windows requiere los secretos `TAURI_SIGNING_PRIVATE_KEY` (contenido de la clave privada del firmante de Tauri) y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (su contraseña). Conserva ambas para publicar versiones compatibles con instalaciones existentes. La clave pública se incluye en `src-tauri/tauri.windows.conf.json`. GitHub proporciona `GITHUB_TOKEN` para publicar. La firma de Tauri protege el actualizador y Windows puede seguir mostrando SmartScreen si el instalador carece de un certificado Authenticode.
