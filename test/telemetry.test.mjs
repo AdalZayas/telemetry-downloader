@@ -2,8 +2,25 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import ExcelJS from "exceljs"
 import { lapDateAfter } from "../src/lib/garage.ts"
-import { compareLap, fastestCleanLap, groupLapsByDriver, lapChartSeries, lapIds, lapProgress, lapStatuses, lapsForPilot, lapTime, parseTelemetry, timeline } from "../src/lib/telemetry.ts"
-import { workbookBytes } from "../src/lib/workbook.ts"
+import { compareLap, fastestCleanLap, groupLapsByDriver, lapChartSeries, lapIds, lapProgress, lapStatuses, lapsForPilot, lapTime, parseTelemetry, prepareLapReference, timeline } from "../src/lib/telemetry.ts"
+import { describeLap, planWorkbook, writeWorkbook } from "../src/lib/workbook.ts"
+
+async function workbookBytes(laps, reference, onProgress = () => {}) {
+  onProgress({ phase: "prepare" })
+  const comparison = reference && prepareLapReference(reference)
+  const plan = planWorkbook(laps.map(lap => describeLap(lap, comparison)), reference, comparison)
+  const workbook = new ExcelJS.Workbook()
+  plan.sheets.forEach(({ labels, pinned, rows }, index) => {
+    const sheet = workbook.addWorksheet(["Resumen", "Telemetría", "Diccionario"][index])
+    sheet.views = [{ state: "frozen", xSplit: pinned, ySplit: 1 }]
+    sheet.addRow(labels)
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows + 1, column: labels.length } }
+  })
+  await writeWorkbook(plan, async id => laps.find(item => item.lap.id === id) ?? reference, async (sheet, rows) => {
+    workbook.worksheets[sheet].addRows(rows)
+  }, onProgress)
+  return workbook.xlsx.writeBuffer()
+}
 
 const car = { id: 1, platform: "iracing", name: "GT3" }
 const track = { id: 2, platform: "iracing", name: "Circuito de prueba" }

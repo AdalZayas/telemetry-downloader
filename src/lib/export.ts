@@ -1,14 +1,19 @@
 import { invoke } from "@tauri-apps/api/core"
 import { save } from "@tauri-apps/plugin-dialog"
 import { recordInteraction } from "./diagnostics"
-import type { LapData } from "./telemetry.ts"
-import type { WorkbookProgress } from "./workbook.ts"
+import { prepareLapReference, type Lap, type LapData } from "./telemetry.ts"
+import { describeLap, planWorkbook, writeWorkbook, type WorkbookProgress } from "./workbook.ts"
 
 export type ExportProgress = WorkbookProgress
   | { phase: "download"; completed: number; total: number }
-  | { phase: "dialog" | "save" }
+  | { phase: "dialog" }
 
-export async function exportLaps(laps: LapData[], reference: LapData | undefined, onProgress: (progress: ExportProgress) => void) {
+export async function exportLaps(
+  laps: Lap[],
+  readLap: (lap: Lap) => Promise<LapData>,
+  reference: LapData | undefined,
+  onProgress: (progress: ExportProgress) => void,
+) {
   onProgress({ phase: "dialog" })
   const timestamp = new Date().toISOString().replaceAll(":", "-")
   await recordInteraction("export_dialog")
@@ -20,40 +25,69 @@ export async function exportLaps(laps: LapData[], reference: LapData | undefined
   })
   if (!path) {
     void recordInteraction("export_cancelled")
-    return false
+    return
   }
-  onProgress({ phase: "prepare" })
-  await recordInteraction("export_workbook")
-  const worker = new Worker(new URL("./workbook.worker.ts", import.meta.url), { type: "module" })
+
+  await invoke("begin_excel", { path })
   try {
-    const bytes = await new Promise<Uint8Array>((resolve, reject) => {
-      worker.onmessage = ({ data }: MessageEvent<{ bytes: Uint8Array } | { error: string } | { progress: WorkbookProgress }>) => {
-        if ("error" in data) {
-          void recordInteraction("export_worker_failed")
-          reject(new Error(data.error))
-        }
-        else if ("progress" in data) {
-          const progress = data.progress
-          if (progress.phase === "prepare") void recordInteraction("export_worker_started")
-          if (progress.phase === "rows" && progress.completed === 0) {
-            void recordInteraction("export_rows_started", undefined, { rowCount: progress.total })
-          }
-          if (progress.phase === "pack") void recordInteraction("export_pack_started")
-          onProgress(progress)
-        }
-        else resolve(data.bytes)
+    const comparison = reference && prepareLapReference(reference)
+    const descriptions: ReturnType<typeof describeLap>[] = []
+    const slots = new Map<string, number>()
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const total = laps.length
+    let completed = 0
+    onProgress({ phase: "download", completed, total })
+    for (let offset = 0; offset < total; offset += 3) {
+      const batch = await Promise.allSettled(laps.slice(offset, offset + 3).map(async (lap, index) => {
+        const item = await readLap(lap)
+        const slot = offset + index
+        const { telemetry } = item
+        const payload = encoder.encode(JSON.stringify({
+          ...item,
+          telemetry: telemetry && { headers: telemetry.headers, rows: telemetry.rows },
+        }))
+        await invoke("stage_excel_lap", payload, { headers: { "lap-index": String(slot) } })
+        onProgress({ phase: "download", completed: ++completed, total })
+        return { description: describeLap(item, comparison), slot }
+      }))
+      for (const result of batch) {
+        if (result.status === "rejected") throw result.reason
+        const { description, slot } = result.value
+        slots.set(description.lap.id, slot)
+        descriptions.push(description)
       }
-      worker.onerror = worker.onmessageerror = () => {
-        void recordInteraction("export_worker_failed")
-        reject(new Error("No se pudo generar el Excel."))
+    }
+
+    onProgress({ phase: "prepare" })
+    await recordInteraction("export_workbook")
+    const plan = planWorkbook(descriptions, reference, comparison)
+    await recordInteraction("export_rows_started", undefined, { rowCount: plan.total })
+    await invoke("configure_excel", { sheets: plan.sheets })
+    await writeWorkbook(plan, async (id) => {
+      const index = slots.get(id)
+      if (index === undefined) {
+        if (reference?.lap.id === id) return reference
+        throw new Error("Faltan los datos de una vuelta para exportar.")
       }
-      worker.postMessage({ laps, reference })
-    })
-    onProgress({ phase: "save" })
-    await recordInteraction("export_save_requested", undefined, { byteCount: bytes.byteLength })
-    await invoke("save_excel", bytes, { headers: { "export-path": encodeURIComponent(path) } })
-    return true
+      const bytes = await invoke<ArrayBuffer | number[]>("read_excel_lap", { index })
+      const item: LapData = JSON.parse(decoder.decode(Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes))
+      if (item.telemetry) {
+        item.telemetry.columns = new Map(item.telemetry.headers.map((name, index) => [name.toLowerCase(), index]))
+      }
+      return item
+    }, async (sheet, rows) => {
+      await invoke("write_excel_rows", {
+        sheet,
+        rows: sheet === 0
+          ? rows.map((row) => row.map((cell) => cell instanceof Date ? cell.getTime() / 86_400_000 + 25_569 : cell))
+          : rows,
+      })
+    }, onProgress)
+    await recordInteraction("export_pack_started")
+    await invoke("finish_excel")
+    return { withoutData: descriptions.filter((item) => item.samples === 0).length }
   } finally {
-    worker.terminate()
+    await invoke("cancel_excel").catch(() => {})
   }
 }

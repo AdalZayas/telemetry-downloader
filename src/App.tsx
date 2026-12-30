@@ -63,10 +63,9 @@ function ExcelProgress({ progress }: { progress: ExportProgress }) {
     dialog: "Elige dónde guardar el Excel",
     prepare: "Preparando los datos del Excel",
     rows: "Escribiendo filas del Excel",
-    pack: "Comprimiendo el Excel",
-    save: "Guardando el archivo",
+    pack: "Comprimiendo y guardando el Excel",
   }
-  const stage = progress.phase === "download" ? 1 : progress.phase === "save" ? 3 : 2
+  const stage = progress.phase === "pack" ? 3 : progress.phase === "rows" || progress.phase === "prepare" ? 2 : 1
   return (
     <div className="mb-4 grid gap-2 rounded-lg border bg-card p-3 text-sm">
       <div className="flex flex-wrap justify-between gap-2">
@@ -285,26 +284,16 @@ function App() {
   async function download() {
     if (!exportSelection.length || exporting || updating) return
     const total = exportSelection.length
-    setExportProgress({ phase: "download", completed: 0, total })
+    setExportProgress({ phase: "dialog" })
     setNotice(undefined)
     try {
-      await recordInteraction("export_started", exportSelection.length)
-      const laps: LapData[] = []
-      const batchSize = 3
-      let completed = 0
-      for (let offset = 0; offset < total; offset += batchSize) {
-        const batch = exportSelection.slice(offset, offset + batchSize)
-        laps.push(...await Promise.all(batch.map(async (lap) => {
-          const data = await readLap(lap, false)
-          setExportProgress({ phase: "download", completed: ++completed, total })
-          return data
-        })))
-      }
-      if (await exportLaps(laps, reference, setExportProgress)) {
-        void recordInteraction("export_finished", laps.length)
-        const withoutData = laps.filter((item) => !item.telemetry).length
+      await recordInteraction("export_started", total)
+      const result = await exportLaps(exportSelection, (lap) => readLap(lap, false), reference, setExportProgress)
+      if (result) {
+        void recordInteraction("export_finished", total)
+        const { withoutData } = result
         setNotice({
-          text: `Excel guardado con ${laps.length} ${laps.length === 1 ? "vuelta" : "vueltas"}.${
+          text: `Excel guardado con ${total} ${total === 1 ? "vuelta" : "vueltas"}.${
             withoutData ? ` ${withoutData} sin muestras. El motivo se incluye en Resumen.` : ""}`,
         })
       }

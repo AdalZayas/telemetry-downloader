@@ -191,6 +191,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .manage(Garage::new())
+        .manage(excel::ExcelExport::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -211,7 +212,13 @@ pub fn run() {
             auth::login,
             auth::logout,
             garage_get,
-            excel::save_excel,
+            excel::begin_excel,
+            excel::stage_excel_lap,
+            excel::read_excel_lap,
+            excel::configure_excel,
+            excel::write_excel_rows,
+            excel::finish_excel,
+            excel::cancel_excel,
             diagnostics::record_interaction,
             diagnostics::open_diagnostics,
             update::check_update,
