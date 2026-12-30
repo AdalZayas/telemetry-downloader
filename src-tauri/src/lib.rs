@@ -1,4 +1,5 @@
 mod auth;
+mod update;
 
 use auth::Garage;
 use serde::Deserialize;
@@ -183,7 +184,10 @@ async fn garage_get(garage: State<'_, Garage>, endpoint: Endpoint) -> Result<Str
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .manage(Garage::new())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -191,7 +195,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             auth::login,
             auth::logout,
-            garage_get
+            garage_get,
+            update::check_update,
+            update::install_update
         ])
         .run(tauri::generate_context!())
         .expect("Telemetry Downloader desktop runtime");

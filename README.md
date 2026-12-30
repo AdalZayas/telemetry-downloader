@@ -41,4 +41,8 @@ También puedes instalarla directamente desde GitHub con `npx skills add AdalZay
 
 En **Actions → Release → Run workflow**, elige `main`. El flujo genera un instalador `.deb` para Linux x64 y un `.exe` NSIS para Windows x64. Publica ambos en una sola release cuando terminan las dos compilaciones. La etiqueta sale de `version` en `src-tauri/tauri.conf.json`. Incrementa esa versión antes de publicar otra release.
 
-Los builds actuales no requieren agregar secretos al repositorio. GitHub proporciona `GITHUB_TOKEN` al trabajo que publica la release. Los instaladores se compilan sin firma de código.
+### Actualizar en Windows
+
+Si tienes una versión anterior a 0.2.0, descarga el instalador .exe desde [Releases](https://github.com/AdalZayas/telemetry-downloader/releases/latest) y ejecútalo con la app cerrada, sobre la instalación existente. Desde 0.2.0 puedes usar **Buscar actualización** y, si hay una versión nueva, **Instalar**. La app comprueba la firma de Tauri antes de ejecutar el instalador. En Linux se actualiza instalando el .deb de la release.
+
+El workflow de Windows requiere los secretos `TAURI_SIGNING_PRIVATE_KEY` (contenido de la clave privada del firmante de Tauri) y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (su contraseña). Conserva ambas para publicar versiones compatibles con instalaciones existentes. La clave pública se incluye en `src-tauri/tauri.windows.conf.json`. GitHub proporciona `GITHUB_TOKEN` para publicar. La firma de Tauri protege el actualizador y Windows puede seguir mostrando SmartScreen si el instalador carece de un certificado Authenticode.

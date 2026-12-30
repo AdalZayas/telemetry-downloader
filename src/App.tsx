@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
-import { Activity, Check, ChevronsUpDown, Download, Link2, ListFilter, LogOut, Search, TriangleAlert, UserRound, X } from "lucide-react"
+import { Activity, Check, ChevronsUpDown, Download, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -77,6 +77,8 @@ function App() {
   const [searchVersion, setSearchVersion] = useState(0)
   const [activeFastest, setActiveFastest] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const [updateVersion, setUpdateVersion] = useState<string>()
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
   const cache = useRef(new Map<string, Promise<LapData>>())
 
@@ -223,8 +225,28 @@ function App() {
 
   const exportSelection = selected.size ? [...selected.values()] : active ? [active] : []
 
+  async function updateApp() {
+    if (updating || exporting) return
+    setUpdating(true)
+    setNotice(undefined)
+    try {
+      if (updateVersion) {
+        await invoke("install_update", { version: updateVersion })
+      } else {
+        const version = await invoke<string | null>("check_update")
+        if (version) setUpdateVersion(version)
+        else setNotice({ text: "Ya tienes la versión más reciente." })
+      }
+    } catch (error) {
+      setUpdateVersion(undefined)
+      setNotice({ text: message(error), error: true })
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   async function download() {
-    if (!exportSelection.length || exporting) return
+    if (!exportSelection.length || exporting || updating) return
     setExporting(true)
     setNotice(undefined)
     try {
@@ -269,9 +291,18 @@ function App() {
             <h1 className="font-display text-[2.6rem] leading-none font-bold tracking-wide text-foreground">Análisis de vueltas</h1>
             <p className="mt-2 text-sm text-muted-foreground">Sesiones de iRacing · Garage61</p>
           </div>
-          <Button onClick={() => void download()} disabled={!exportSelection.length || exporting || searching} className="min-w-36">
+          <div className="flex flex-wrap items-center gap-2">
+            {/Windows/i.test(navigator.userAgent) && (
+              <Button variant="outline" disabled={updating || exporting} onClick={() => void updateApp()}>
+                {updating ? <LoadingIcon /> : <RefreshCw />}
+                {updating ? (updateVersion ? "Descargando actualización…" : "Buscando actualización…")
+                  : updateVersion ? `Instalar v${updateVersion}` : "Buscar actualización"}
+              </Button>
+            )}
+            <Button onClick={() => void download()} disabled={!exportSelection.length || exporting || searching || updating} className="min-w-36">
             {exporting ? <><LoadingIcon /><span role="status">Preparando Excel…</span></> : <><Download />{selected.size ? `Exportar Excel (${selected.size})` : "Exportar Excel"}</>}
-          </Button>
+            </Button>
+          </div>
         </div>
         {notice && (
           <div role={notice.error ? "alert" : "status"} className={`mb-4 flex max-h-36 items-start gap-2 overflow-auto break-all rounded-lg border p-3 text-sm whitespace-pre-line ${notice.error ? "border-gold/35 bg-gold/5 text-gold" : "border-primary/35 bg-primary/5 text-primary"}`}>
