@@ -23,6 +23,10 @@ Filtra por circuito, coche y equipo, o pega uno o varios IDs separados por comas
 
 Puedes exportar la vuelta que estás viendo o marcar varias en la lista. **Resumen** contiene una fila por vuelta con IDs, piloto, sesión, tiempos, combustible, compuesto, incidencias y lecturas de llantas disponibles. **Telemetría** contiene una fila por muestra, con las columnas `Grafica_*` que reproducen las gráficas y los canales `CSV.*` en sus unidades de origen. **Diccionario** documenta las unidades, conversiones, valores vacíos y reglas del delta. Las hojas tienen filtros y encabezados fijos.
 
+El nombre propuesto incluye la fecha, hora y un identificador. Si eliges reemplazar un Excel, la versión anterior se conserva hasta que el nuevo archivo se haya escrito por completo.
+
+Si la app se cierra inesperadamente, vuelve a abrirla y pulsa **Registros**. El archivo `crash-*.log` contiene las acciones recientes, la etapa de exportación y los errores que se alcanzaron a registrar. Los cierres forzados pueden quedar registrados sin una causa específica. La app guarda los registros localmente.
+
 Si Garage61 no incluye un canal de tiempo, la app etiqueta la estimación de tiempo de los CSV de iRacing que son compatibles con aproximadamente 60 Hz y cubren la vuelta completa. El delta se calcula a igual progreso. Si se usa una referencia compatible, el Excel incluye también sus muestras, aunque no se haya seleccionado para exportar. El Excel incluye el motivo cuando Garage61 restringe la telemetría. Los campos de desgaste se incluyen si el CSV los trae.
 
 ## Telemetry Coach

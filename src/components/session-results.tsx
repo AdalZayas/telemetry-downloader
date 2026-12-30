@@ -5,6 +5,7 @@ import { LoadingIcon } from "@/components/loading-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { recordInteraction } from "@/lib/diagnostics"
 import { findDriverEvents, findEventLaps, message, type DrivingEvent, type Filter } from "@/lib/garage"
 import { driverName, fastestCleanLap, groupLapsByDriver, lapsForPilot, lapTime, sessionName, type Lap, type User } from "@/lib/telemetry"
 
@@ -31,12 +32,15 @@ function Sessions({ laps, active, selected, onPreview, onToggle }: Selection & {
     const fastestId = fastestCleanLap(session)?.id
     return (
       <section key={key} className="border-t">
-        <button type="button" aria-expanded={open} onClick={() => setClosed((previous) => {
-          const next = new Set(previous)
-          if (next.has(key)) next.delete(key)
-          else next.add(key)
-          return next
-        })} className="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+        <button type="button" aria-expanded={open} onClick={() => {
+          if (!open) void recordInteraction("session_opened")
+          setClosed((previous) => {
+            const next = new Set(previous)
+            if (next.has(key)) next.delete(key)
+            else next.add(key)
+            return next
+          })
+        }} className="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           {open ? <ChevronDown size={14} className="text-muted-foreground" /> : <ChevronRight size={14} className="text-muted-foreground" />}
           <span className="flex-1 text-xs font-semibold">{sessionName(first)}{first.session == null ? "" : ` · sesión ${first.session}`}</span>
           <Badge variant="outline" className="font-mono text-muted-foreground">{session.length}</Badge>
@@ -79,7 +83,10 @@ function EventSessions({ event, filter, pilot, initialOpen, ...selection }: Sele
   }, [event.id, filter, pilot, open, result, attempt])
   return (
     <section className="border-b last:border-b-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 bg-secondary/65 px-4 py-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+      <button type="button" aria-expanded={open} onClick={() => {
+        if (!open) void recordInteraction("session_opened")
+        setOpen(!open)
+      }} className="flex w-full items-center gap-2 bg-secondary/65 px-4 py-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
         {open ? <ChevronDown size={15} className="shrink-0 text-primary" /> : <ChevronRight size={15} className="shrink-0 text-primary" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{event.name || event.track?.name || "Evento de Garage61"}</span>
