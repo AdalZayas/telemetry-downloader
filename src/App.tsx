@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
-import { Activity, Check, ChevronsUpDown, Download, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
+import { Activity, Check, ChevronsUpDown, Download, FileWarning, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,6 +12,7 @@ import { SessionResults } from "@/components/session-results"
 import { LoadingIcon } from "@/components/loading-icon"
 import { Preview } from "@/components/preview"
 import { catalogs, findLap, findLaps, lapDateAfter, loadLap, message, type Filter } from "@/lib/garage"
+import { recordInteraction } from "@/lib/diagnostics"
 import { exportLaps } from "@/lib/export"
 import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapData } from "@/lib/telemetry"
 
@@ -124,6 +125,7 @@ function App() {
     : []
 
   async function connect() {
+    void recordInteraction("connect")
     setConnecting(true)
     setNotice(undefined)
     try {
@@ -138,6 +140,7 @@ function App() {
   }
 
   async function disconnect() {
+    void recordInteraction("disconnect")
     try {
       await invoke("logout")
       cache.current.clear()
@@ -172,6 +175,7 @@ function App() {
       setNotice({ error: true, text: "Selecciona un circuito o escribe uno o varios IDs de vuelta." })
       return
     }
+    void recordInteraction("search")
     setSearching(true)
     setNotice(undefined)
     try {
@@ -208,6 +212,7 @@ function App() {
       }
       setSearched(true)
     } catch (error) {
+      void recordInteraction("search_failed")
       setNotice({ error: true, text: message(error) })
     } finally {
       setSearching(false)
@@ -215,6 +220,7 @@ function App() {
   }
 
   function toggleSelection(laps: readonly Lap[]) {
+    void recordInteraction("lap_selected", laps.length)
     setSelected((before) => {
       const next = new Map(before)
       const allSelected = laps.every((lap) => before.has(lap.id))
@@ -253,9 +259,11 @@ function App() {
     setExporting(true)
     setNotice(undefined)
     try {
+      await recordInteraction("export_started", exportSelection.length)
       const laps: LapData[] = []
       for (const lap of exportSelection) laps.push(await readLap(lap))
       if (await exportLaps(laps, reference)) {
+        void recordInteraction("export_finished", laps.length)
         const withoutData = laps.filter((item) => !item.telemetry).length
         setNotice({
           text: `Excel guardado con ${laps.length} ${laps.length === 1 ? "vuelta" : "vueltas"}.${
@@ -263,6 +271,7 @@ function App() {
         })
       }
     } catch (error) {
+      void recordInteraction("export_failed", exportSelection.length)
       setNotice({ text: message(error), error: true })
     } finally {
       setExporting(false)
@@ -295,6 +304,9 @@ function App() {
             <p className="mt-2 text-sm text-muted-foreground">Sesiones de iRacing · Garage61</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => {
+              void invoke("open_diagnostics").catch((error) => setNotice({ text: message(error), error: true }))
+            }}><FileWarning /> Registros</Button>
             {/Windows/i.test(navigator.userAgent) && (
               <Button variant="outline" disabled={updating || exporting} onClick={() => void updateApp()}>
                 {updating ? <LoadingIcon /> : <RefreshCw />}
@@ -344,6 +356,7 @@ function App() {
                 {[...groups].map(([key, { name }]) => (
                   <button key={key} type="button" aria-pressed={key === currentPilotKey} onClick={() => {
                     if (key !== currentPilotKey) {
+                      void recordInteraction("pilot_opened")
                       setPilotKey(key)
                       setActive(undefined)
                     }
@@ -375,6 +388,7 @@ function App() {
             </Card>
             <SessionResults key={`${searchVersion}:${currentPilotKey ?? ""}`} pilot={pilotLaps[0]} filter={sessionFilter} directLaps={pilotLaps}
               active={active?.id} selected={selected} onToggle={toggleSelection} onPreview={(lap, fastest) => {
+                void recordInteraction("lap_opened")
                 setActive(lap)
                 setActiveFastest(fastest)
               }} />

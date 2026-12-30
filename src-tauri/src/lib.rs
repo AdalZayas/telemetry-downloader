@@ -1,9 +1,11 @@
 mod auth;
+mod diagnostics;
+mod excel;
 mod update;
 
 use auth::Garage;
 use serde::Deserialize;
-use tauri::State;
+use tauri::{Manager, State};
 use url::Url;
 
 #[derive(Deserialize)]
@@ -192,15 +194,36 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            if let Ok(diagnostics) = app
+                .path()
+                .app_log_dir()
+                .and_then(|dir| diagnostics::Diagnostics::start(&dir).map_err(Into::into))
+            {
+                diagnostics.install_panic_hook();
+                app.manage(diagnostics);
+            }
+            #[cfg(windows)]
+            diagnostics::watch_webview(app);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             auth::login,
             auth::logout,
             garage_get,
+            excel::save_excel,
+            diagnostics::record_interaction,
+            diagnostics::open_diagnostics,
             update::check_update,
             update::install_update
         ])
-        .run(tauri::generate_context!())
-        .expect("Telemetry Downloader desktop runtime");
+        .build(tauri::generate_context!())
+        .expect("Telemetry Downloader desktop runtime")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                diagnostics::record(app, "exit_clean");
+            }
+        });
 }
 
 #[cfg(test)]

@@ -4070,9 +4070,10 @@ dependencies = [
 
 [[package]]
 name = "telemetry-downloader"
-version = "0.2.0"
+version = "0.2.2"
 dependencies = [
  "oauth2",
+ "percent-encoding",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -4082,8 +4083,11 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
  "url",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]
