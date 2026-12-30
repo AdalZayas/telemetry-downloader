@@ -1,6 +1,7 @@
 mod auth;
 mod diagnostics;
 mod excel;
+mod telemetry;
 mod update;
 
 use auth::Garage;
@@ -151,6 +152,10 @@ impl Endpoint {
 
 #[tauri::command]
 async fn garage_get(garage: State<'_, Garage>, endpoint: Endpoint) -> Result<String, String> {
+    fetch_garage(&garage, endpoint).await
+}
+
+async fn fetch_garage(garage: &Garage, endpoint: Endpoint) -> Result<String, String> {
     let url = endpoint.url()?;
     let token = garage.access_token().await?;
     let mut response = garage
@@ -212,13 +217,8 @@ pub fn run() {
             auth::login,
             auth::logout,
             garage_get,
-            excel::begin_excel,
-            excel::stage_excel_lap,
-            excel::read_excel_lap,
-            excel::configure_excel,
-            excel::write_excel_rows,
-            excel::finish_excel,
-            excel::cancel_excel,
+            excel::export_excel,
+            telemetry::preview_lap,
             diagnostics::record_interaction,
             diagnostics::open_diagnostics,
             update::check_update,

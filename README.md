@@ -11,7 +11,7 @@ npm ci
 npm run tauri dev
 ```
 
-Genera un instalador para el sistema en el que compilas con `npm run tauri build`. Las pruebas de frontend y Excel se ejecutan con `npm test`, y la prueba del callback con `cargo test --manifest-path src-tauri/Cargo.toml --lib`.
+Genera un instalador para el sistema en el que compilas con `npm run tauri build`. Ejecuta `npm test` para las pruebas de frontend y `cargo test --manifest-path src-tauri/Cargo.toml --lib` para las pruebas de telemetría, Excel y el callback de inicio de sesión.
 
 ## Iniciar sesión y buscar
 

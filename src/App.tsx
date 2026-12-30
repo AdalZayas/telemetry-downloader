@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Activity, Check, ChevronsUpDown, Download, FileWarning, Link2, ListFilter, LogOut, RefreshCw, Search, TriangleAlert, UserRound, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +14,7 @@ import { Preview } from "@/components/preview"
 import { catalogs, findLap, findLaps, lapDateAfter, loadLap, message, type Filter } from "@/lib/garage"
 import { recordInteraction } from "@/lib/diagnostics"
 import { exportLaps, type ExportProgress } from "@/lib/export"
-import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapData } from "@/lib/telemetry"
+import { driverName, groupLapsByDriver, lapIds, lapTime, type Lap, type LapPreview, type PreviewReference } from "@/lib/telemetry"
 
 type Option = { value: string; label: string }
 type Lookup = { filter: Filter; offset: number; total: number }
@@ -95,9 +95,9 @@ function App() {
   const [searched, setSearched] = useState(false)
   const [searching, setSearching] = useState(false)
   const [active, setActive] = useState<Lap>()
-  const [loaded, setLoaded] = useState<{ active: Lap; attempt: number; data: LapData }>()
+  const [loaded, setLoaded] = useState<{ active: Lap; attempt: number; comparison?: PreviewReference; data: LapPreview }>()
   const [previewAttempt, setPreviewAttempt] = useState(0)
-  const [reference, setReference] = useState<LapData>()
+  const [reference, setReference] = useState<LapPreview>()
   const [selected, setSelected] = useState<Map<string, Lap>>(new Map())
   const [pilotKey, setPilotKey] = useState<string>()
   const [sessionFilter, setSessionFilter] = useState<Filter>()
@@ -108,32 +108,19 @@ function App() {
   const [updating, setUpdating] = useState(false)
   const [updateVersion, setUpdateVersion] = useState<string>()
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
-  const cache = useRef(new Map<string, Promise<LapData>>())
-
-  const readLap = useCallback((lap: Lap, keep = true) => {
-    const cached = cache.current.get(lap.id)
-    if (cached) return cached
-    const request = loadLap(lap).then((data) => {
-      if ((!keep || !data.telemetry) && cache.current.get(lap.id) === request) cache.current.delete(lap.id)
-      return data
-    })
-    cache.current.set(lap.id, request)
-    return request
-  }, [])
+  const comparison = reference?.lap.id === active?.id ? undefined : reference?.reference ?? undefined
 
   useEffect(() => {
-    if (!active) {
-      return
-    }
+    if (!active) return
     let current = true
-    void readLap(active).then((data) => {
-      if (!current) return
-      setLoaded({ active, attempt: previewAttempt, data })
+    void loadLap(active, comparison).then((data) => {
+      if (current) setLoaded({ active, attempt: previewAttempt, comparison, data })
     })
     return () => { current = false }
-  }, [active, previewAttempt, readLap])
+  }, [active, comparison, previewAttempt])
 
-  const detail = loaded && loaded.active === active && loaded.attempt === previewAttempt ? loaded.data : undefined
+  const detail = loaded && loaded.active === active && loaded.attempt === previewAttempt
+    && loaded.comparison === comparison ? loaded.data : undefined
   const previewing = Boolean(active && !detail)
 
   const options = useMemo(() => {
@@ -170,7 +157,6 @@ function App() {
     void recordInteraction("disconnect")
     try {
       await invoke("logout")
-      cache.current.clear()
       setAccount(undefined)
       setRows([])
       setLookup(undefined)
@@ -288,7 +274,7 @@ function App() {
     setNotice(undefined)
     try {
       await recordInteraction("export_started", total)
-      const result = await exportLaps(exportSelection, (lap) => readLap(lap, false), reference, setExportProgress)
+      const result = await exportLaps(exportSelection, reference?.lap, setExportProgress)
       if (result) {
         void recordInteraction("export_finished", total)
         const { withoutData } = result
